@@ -1,0 +1,20 @@
+.program ppm2
+.side_set 1 opt
+set x 0
+set y 1
+.wrap_target
+loop:
+    jmp pin send side 1
+    set y 1 side 0
+    mov x, ~x
+    jmp x-- add
+add:
+    mov x, ~x
+    jmp loop
+send:
+    jmp !y loop
+    mov isr x
+    push noblock
+    set x 0
+    set y 0
+.wrap

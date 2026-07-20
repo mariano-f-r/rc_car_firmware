@@ -1,0 +1,18 @@
+.program ppm
+.side_set 1 opt
+set x 0
+.wrap_target
+loop:
+    jmp pin send
+    mov x, ~x side 1
+    jmp x-- add
+add:
+    mov x, ~x
+    jmp loop
+send:
+    mov isr x
+    push noblock
+    set x 0
+    wait 0 pin 0 side 0
+.wrap
+

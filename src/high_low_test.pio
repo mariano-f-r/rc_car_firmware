@@ -1,0 +1,9 @@
+.program probe
+.side_set 2 opt
+nop side 0b00
+.wrap_target
+jmp pin else
+    nop side 0b01
+else:
+    nop side 0b10
+.wrap

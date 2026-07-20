@@ -1,0 +1,18 @@
+.program ppm
+    set x 0
+reset:
+    set y 1
+.wrap_target
+    jmp pin count 
+    jmp !y count
+    mov isr x
+    push noblock
+    set x 0
+    set y 0
+count:
+    mov x, ~x
+    jmp x-- add
+add:
+    mov x, ~x
+    jmp pin reset
+.wrap

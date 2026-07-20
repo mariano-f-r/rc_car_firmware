@@ -1,0 +1,20 @@
+# this version does not make any sense, as while PPM 2 had a natural way to spin, this one doesn't, since the jump condition cannot be a low pin
+.program ppm2
+.side_set 1 opt
+set x 0
+set y 1
+.wrap_target
+loop:
+    jmp pin count
+    jmp !y count
+    mov isr x
+    push noblock
+    set x 0
+    set y 0
+count:
+    set y 1
+    mov x, ~x
+    jmp x-- add
+add:
+    mov x, ~x
+.wrap

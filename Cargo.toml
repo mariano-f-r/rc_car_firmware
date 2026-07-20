@@ -1,0 +1,14 @@
+[package]
+name = "rc_car_firmware"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cortex-m = "0.7.7"
+cortex-m-rt = "0.7.5"
+embedded-hal = "1.0.0"
+rp-pico = "0.9.0"
+rtt-target = "0.6.2"
+panic-rtt-target = "0.2.0"
+pio = "0.2.1"
+pio-proc = "0.2.2"
