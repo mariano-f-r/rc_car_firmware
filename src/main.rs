@@ -138,7 +138,7 @@ fn start() -> ! {
         pac::NVIC::unmask(interrupt::DMA_IRQ_0);
     }
 
-    // NOTE: reorder this so that wfi comes immediately after starting the thing
+    // TODO: [X] reorder this so that wfi comes immediately after starting the thing
     loop {
         // my instincts tell me that setting a like this is slow. The fact that a flag is
         // boolean probably means we can forgo it since the data being encoded by it is merely
@@ -150,6 +150,8 @@ fn start() -> ! {
 
         let xfer = dma_cfg.start();
 
+        // NOTE: DMA is so fast that I have to turn on the remote after I start the firmware
+        // otherwise the transfer finishes and interrupts before the main thread gets a chance
         asm::wfi();
 
         (dma_channel0, rx, dma_buf) = xfer.wait();
@@ -167,9 +169,9 @@ fn start() -> ! {
             // rdbg!(246 + (channel1 >> 2));
             servo_pwm_channel.set_duty_cycle(246 + (channel1 >> 2));
 
-            let channel2 = p.channel(2).unwrap() as u16 - 4032;
+            let channel2 = p.channel(1).unwrap() as u16 - 4032;
             // rdbg!(246 + (channel1 >> 2));
-            servo_pwm_channel.set_duty_cycle(498 + (channel1 >> 3));
+            esc_pwm_channel.set_duty_cycle(498 + (channel2 >> 3));
         }
     }
 }
