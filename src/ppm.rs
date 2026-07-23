@@ -21,8 +21,8 @@ impl PacketBuf {
                 self.header = true;
             }
 
-            None
-        } else {
+            return None;
+        } else if word < 41680 {
             self.push(word);
             if self.write == 0 {
                 let mut channels = [0u32; 8];
@@ -33,11 +33,12 @@ impl PacketBuf {
 
                 self.header = false;
 
-                Some(out)
+                return Some(out);
             } else {
-                None
+                return None;
             }
         }
+        None
     }
 
     fn push(&mut self, word: u32) {

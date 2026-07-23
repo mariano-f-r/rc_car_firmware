@@ -1,16 +1,26 @@
 #![no_std]
 #![no_main]
 
+use core::cell::Cell;
+use core::cell::RefCell;
+
+use cortex_m::asm;
 use cortex_m::delay::Delay;
+use critical_section::Mutex;
 use embedded_hal::digital::OutputPin;
+use embedded_hal::digital::StatefulOutputPin;
 use embedded_hal::pwm::SetDutyCycle;
 use panic_rtt_target as _;
 use rp_pico::Pins;
 use rp_pico::entry;
 use rp_pico::hal;
-use rp_pico::hal::Adc;
-use rp_pico::hal::adc::AdcPin;
+use rp_pico::hal::dma::DMAExt;
+use rp_pico::hal::dma::Pace;
+use rp_pico::hal::dma::SingleChannel;
+use rp_pico::hal::dma::single_buffer;
 use rp_pico::pac;
+use rp_pico::pac::dma::RegisterBlock;
+use rp_pico::pac::interrupt;
 use rtt_target::rdbg;
 use rtt_target::{rprintln, rtt_init_print};
 
@@ -23,9 +33,12 @@ use hal::pio::PIOExt;
 
 use pio_proc::pio_file;
 
+use crate::ppm::Packet;
 use crate::ppm::PacketBuf;
 
 mod ppm;
+
+// static PROCESS_FLAG: Mutex<Cell<bool>> = Mutex::new(Cell::new(false));
 
 #[entry]
 fn start() -> ! {
@@ -86,14 +99,22 @@ fn start() -> ! {
 
     rprintln!("State machine started");
 
+    let mut dma_buf = cortex_m::singleton!(DMA_BUF: [u32; 8] = [0u32; 8]).unwrap();
+
+    let dma = pac.DMA.split(&mut pac.RESETS);
+
+    let mut dma_channel0 = dma.ch0;
+    dma_channel0.enable_irq0();
+
     let mut delay = Delay::new(core.SYST, clocks.system_clock.freq().to_Hz());
 
     let pwm_slices = hal::pwm::Slices::new(pac.PWM, &mut pac.RESETS);
 
     let mut servo_pwm_slice = pwm_slices.pwm0;
 
-    let mut led_pin = pins.led.into_push_pull_output();
-    led_pin.set_low();
+    let mut led_pin = pins
+        .led
+        .into_push_pull_output_in_state(hal::gpio::PinState::High);
 
     servo_pwm_slice.clr_ph_correct();
     servo_pwm_slice.set_top(9999);
@@ -107,41 +128,60 @@ fn start() -> ! {
     esc_pwm_channel.output_to(pins.gpio17);
     esc_pwm_channel.set_duty_cycle(750);
 
-    delay.delay_ms(5000);
+    delay.delay_ms(1000);
 
     let mut buffer = PacketBuf::new();
 
     rprintln!("Starting!");
 
+    //unsafe {
+    //   pac::NVIC::unmask(interrupt::DMA_IRQ_0);
+    // }
+
+    // NOTE: reorder this so that wfi comes immediately after starting the thing
     loop {
-        if let Some(val) = rx.read() {
-            if let Some(packet) = buffer.push_pop(val) {
-                let channel1 = 10 * (packet.channel(0).unwrap() - 20833) / 208;
+        // my instincts tell me that setting a like this is slow. The fact that a flag is
+        // boolean probably means we can forgo it since the data being encoded by it is merely
+        // whether to add things to the packetbuf
 
-                let channel_val = (channel1 + 250).try_into().unwrap_or_else(|e| {
-                    rdbg!(e);
-                    1000
-                });
+        let mut dma_cfg = single_buffer::Config::new(dma_channel0, rx, dma_buf);
+        dma_cfg.pace(Pace::PreferSource);
+        dma_cfg.bswap(false);
 
-                servo_pwm_channel
-                    .set_duty_cycle(channel_val)
-                    .expect("Should be able to set duty cycle");
+        let xfer = dma_cfg.start();
 
-                let channel2 = 5 * (packet.channel(1).unwrap() - 20833) / 208;
+        (dma_channel0, rx, dma_buf) = xfer.wait();
 
-                // rdbg!(channel2);
-
-                let channel_val = (channel2 + 500).try_into().unwrap_or_else(|e| {
-                    rdbg!(e);
-                    750
-                });
-
-                // rdbg!(channel_val);
-
-                esc_pwm_channel
-                    .set_duty_cycle(channel_val)
-                    .expect("Should be able to set duty cycle");
-            }
-        }
+        rdbg!(&dma_buf);
     }
+}
+
+#[interrupt]
+fn DMA_IRQ_0() {
+    // SAFETY: This is to get around an annoying API fact that the DMA interface has on the RP2040.
+    // I need the transfer struct for an individual transfer to get the ownership of a channel,
+    // which only then will I be able to clear the interrupt at the peripheral level (which means
+    // clearing it at the vector table level will work too). To bypass this, I just grab the
+    // pointer to the raw peripheral, and surgically (I hope) clear the interrupt bit for the
+    // channel I'm using, channel 0. This is race free, because the only thing that sets this bit,
+    // and accesses this register, is the DMA channel finishing a transaction. However, since these
+    // interrupts run only after the transaction is finished, and the next transaction runs after
+    // the interrupt, this is entirely safe, as the interrupt provides a short window of time where
+    // the register is untouched and can be safely messed with. For added safety, I'm throwing this
+    // behind a critical section anyways.
+
+    // rprintln!("Ok this is kind of weird");
+
+    let funny_ptr = pac::DMA::ptr();
+    unsafe {
+        //critical_section::with(|_| {
+        let status = (*funny_ptr).ints0().read().bits();
+        if status & (1 << 0) != 0 {
+            // Clear the interrupt.
+            (*funny_ptr).ints0().write(|w| w.bits(1 << 0));
+        }
+        //   });
+    }
+
+    // rprintln!("IRQ cleared");
 }

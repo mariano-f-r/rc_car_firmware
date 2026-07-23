@@ -13,6 +13,6 @@ count:
     mov x, ~x
     jmp x-- add
 add:
-    mov x, ~x
+    mov x, ~x [25]
     jmp pin reset
 .wrap
