@@ -132,11 +132,11 @@ fn start() -> ! {
 
     let mut buffer = PacketBuf::new();
 
-    rprintln!("Starting!");
+    rprintln!("Starting DMA version!");
 
-    //unsafe {
-    //   pac::NVIC::unmask(interrupt::DMA_IRQ_0);
-    // }
+    unsafe {
+        pac::NVIC::unmask(interrupt::DMA_IRQ_0);
+    }
 
     // NOTE: reorder this so that wfi comes immediately after starting the thing
     loop {
@@ -150,11 +150,31 @@ fn start() -> ! {
 
         let xfer = dma_cfg.start();
 
+        asm::wfi();
+
         (dma_channel0, rx, dma_buf) = xfer.wait();
 
-        rdbg!(&dma_buf);
+        let mut new_packet: Option<Packet> = None;
+        for i in 0..8 {
+            let packet_res = buffer.push_pop(dma_buf[i]);
+            if packet_res.is_some() {
+                new_packet = packet_res;
+            }
+        }
+
+        if let Some(p) = new_packet {
+            let channel1 = p.channel(0).unwrap() as u16 - 4032;
+            // rdbg!(246 + (channel1 >> 2));
+            servo_pwm_channel.set_duty_cycle(246 + (channel1 >> 2));
+
+            let channel2 = p.channel(2).unwrap() as u16 - 4032;
+            // rdbg!(246 + (channel1 >> 2));
+            servo_pwm_channel.set_duty_cycle(498 + (channel1 >> 3));
+        }
     }
 }
+
+// NOTE: can maybe double pack the stuff in the Input Shift Register for PIO
 
 #[interrupt]
 fn DMA_IRQ_0() {

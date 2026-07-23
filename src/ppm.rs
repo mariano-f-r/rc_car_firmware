@@ -47,11 +47,11 @@ impl PacketBuf {
     }
 
     fn valid_header(word: u32) -> bool {
-        word > 100000
+        word > 10000
     }
 }
 
-/// Max channel range [20834, 41669]
+/// Max channel range [4032, 8065]
 #[derive(Debug)]
 pub struct Packet(pub [u32; 8]);
 
